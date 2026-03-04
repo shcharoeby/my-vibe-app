@@ -4,4 +4,6 @@ __pycache__/
 *.pyo
 .venv/
 .claude/
-full_grid_20y_checkpoint.csv
+checkpoints/
+results/
+logs/
