@@ -35,6 +35,8 @@ def parse_args():
                    help="max_steps через запятую")
     g.add_argument("--martin", default="1.3,1.5,1.7,2.0,2.3,2.5,2.7,3.0",
                    help="martin_coef через запятую")
+    g.add_argument("--trend",  default="1.0",
+                   help="trend_coef через запятую (1.0 = всегда против тренда)")
 
     # Данные и период
     p.add_argument("--csv",        default=eg.CSV_PATH,             help="Путь к историческим данным")
@@ -46,7 +48,7 @@ def parse_args():
     # Параметры стратегии
     s = p.add_argument_group("параметры стратегии")
     s.add_argument("--milky",          type=float, default=0.1)
-    s.add_argument("--max-torgs",      type=int,   default=5)
+    s.add_argument("--max-torgs",      type=int,   default=4)
     s.add_argument("--no-new-torg",    type=int,   default=7200)
     s.add_argument("--start-diffcoef", type=int,   default=3)
     s.add_argument("--contract-size",  type=int,   default=100_000)
@@ -76,7 +78,8 @@ def main():
     tunnel_list = [float(x) for x in args.tunnel.split(",")]
     steps_list  = [int(x)   for x in args.steps.split(",")]
     martin_list = [float(x) for x in args.martin.split(",")]
-    all_combos  = list(product(vol_list, tunnel_list, steps_list, martin_list))
+    trend_list  = [float(x) for x in args.trend.split(",")]
+    all_combos  = list(product(vol_list, tunnel_list, steps_list, martin_list, trend_list))
     N           = len(all_combos)
     ncpu        = args.workers or min(mp.cpu_count(), 4)
 
@@ -89,7 +92,8 @@ def main():
         ck = pd.read_csv(args.checkpoint)
         for row in ck.itertuples():
             done_keys.add((row.year, row.vol_coef, row.tunnel_coef,
-                           row.max_steps, row.martin_coef))
+                           row.max_steps, row.martin_coef,
+                           getattr(row, 'trend_coef', 1.0)))
         completed_years = sorted(ck["year"].unique())
         print(f"Чекпоинт найден: {len(ck):,} записей, лет: {completed_years}\n")
     else:
@@ -131,7 +135,7 @@ def main():
             continue
 
         todo = [c for c in all_combos
-                if (year, c[0], c[1], c[2], c[3]) not in done_keys]
+                if (year, c[0], c[1], c[2], c[3], c[4]) not in done_keys]
 
         print(BAR)
         print(f"  {year}  |  {df_y['dt'].iloc[0].date()} → {df_y['dt'].iloc[-1].date()}"
@@ -158,7 +162,7 @@ def main():
         with mp.Pool(processes=ncpu) as pool:
             for r in pool.imap(eg.run_one, todo):
                 done_count += 1
-                c = (r['vol_coef'], r['tunnel_coef'], r['max_steps'], r['martin_coef'])
+                c = (r['vol_coef'], r['tunnel_coef'], r['max_steps'], r['martin_coef'], r['trend_coef'])
                 results_y[c] = r
                 row = {
                     'year':             year,
@@ -166,10 +170,13 @@ def main():
                     'tunnel_coef':      r['tunnel_coef'],
                     'max_steps':        r['max_steps'],
                     'martin_coef':      r['martin_coef'],
+                    'trend_coef':       r['trend_coef'],
                     'profit':           r['profit'],
                     'work_amount':      r['work_amount'],
                     'n_torgs':          r['n_torgs'],
                     'n_failed':         r['n_failed'],
+                    'n_s0_win':         r['n_s0_win'],
+                    'step0_win_pct':    r['step0_win_pct'],
                     'n_pk_entered':     r['n_pk_entered'],
                     'n_pk_better':      r['n_pk_better'],
                     'pk_simple_profit': r['pk_simple_profit'],
@@ -195,12 +202,12 @@ def main():
 
         print(SEP)
         print(f"  Топ-10 за {year}:")
-        print(f"   {'vol':>3}  {'tun':>5}  {'stp':>3}  {'mrt':>4} | "
+        print(f"   {'vol':>3}  {'tun':>5}  {'stp':>3}  {'mrt':>4}  {'trd':>4} | "
               f"{'торгов':>7} {'провал':>7} | {'%год':>7}")
-        print("  " + "─" * 54)
+        print("  " + "─" * 60)
         for c, r in with_wa[:10]:
             pct = r['profit'] / r['work_amount'] * 100
-            print(f"   {int(c[0]):>3}  {c[1]:>5.2f}  {int(c[2]):>3}  {c[3]:>4.1f} | "
+            print(f"   {int(c[0]):>3}  {c[1]:>5.2f}  {int(c[2]):>3}  {c[3]:>4.1f}  {c[4]:>4.1f} | "
                   f"{r['n_torgs']:>7} {r['n_failed']:>7} | {pct:>+6.1f}%")
 
         # Накопленный итог
@@ -210,9 +217,9 @@ def main():
         best  = max(cum_profit, key=cum_profit.get)
         worst = min(cum_profit, key=cum_profit.get)
         print(f"\n  Накоплено после {year}:")
-        print(f"    Лучший: vol={best[0]} tun={best[1]:.2f} stp={best[2]} mrt={best[3]}"
+        print(f"    Лучший: vol={best[0]} tun={best[1]:.2f} stp={best[2]} mrt={best[3]} trd={best[4]}"
               f"   P&L={cum_profit[best]:>+12,.0f}")
-        print(f"    Худший: vol={worst[0]} tun={worst[1]:.2f} stp={worst[2]} mrt={worst[3]}"
+        print(f"    Худший: vol={worst[0]} tun={worst[1]:.2f} stp={worst[2]} mrt={worst[3]} trd={worst[4]}"
               f"  P&L={cum_profit[worst]:>+12,.0f}")
 
     shutil.move(args.checkpoint, args.output)

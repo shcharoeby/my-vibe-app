@@ -47,10 +47,11 @@ def parse_args():
     # Параметры стратегии
     s = p.add_argument_group("параметры стратегии")
     s.add_argument("--milky",           type=float, default=0.1,     help="Порог входа в pk-режим")
-    s.add_argument("--max-torgs",       type=int,   default=5,       help="Макс. одновременных торгов")
+    s.add_argument("--max-torgs",       type=int,   default=4,       help="Макс. одновременных торгов")
     s.add_argument("--no-new-torg",     type=int,   default=7200,    help="Секунд до свопа без новых торгов")
     s.add_argument("--start-diffcoef",  type=int,   default=3,       help="Мин. дистанция между тоннелями (спредов)")
     s.add_argument("--contract-size",   type=int,   default=100_000, help="Размер контракта")
+    s.add_argument("--trend-coef",      type=float, default=1.0,     help="Порог тренда для входа по тренду (1.0 = всегда против)")
     s.add_argument("--workers",         type=int,   default=0,       help="Число CPU (0 = авто)")
 
     return p.parse_args()
@@ -137,7 +138,10 @@ def main():
 
     # Загружаем комбинации
     combos_df = pd.read_csv(args.combos)
-    combos    = list(combos_df.itertuples(index=False, name=None))
+    if 'trend_coef' not in combos_df.columns:
+        combos_df['trend_coef'] = args.trend_coef
+    combos = list(combos_df[['vol_coef', 'tunnel_coef', 'max_steps',
+                              'martin_coef', 'trend_coef']].itertuples(index=False, name=None))
     print(f"Комбинаций: {len(combos)}")
 
     # Загружаем данные
